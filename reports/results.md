@@ -20,9 +20,9 @@ Precision / recall of the highest-scored customers against all planted abuse (ba
 
 | cut-off | Isolation Forest | robust z-score |
 |---|---|---|
-| top 100 | 63.0% / 3.4% | 55.0% / 3.0% |
-| top 300 | 74.7% / 12.1% | 62.0% / 10.1% |
-| top 500 | 79.2% / 21.5% | 72.6% / 19.7% |
+| top 100 | 64.0% / 3.5% | 55.0% / 3.0% |
+| top 300 | 74.0% / 12.0% | 62.0% / 10.1% |
+| top 500 | 77.8% / 21.1% | 72.6% / 19.7% |
 
 Of the Isolation Forest's top 300, 60 abusive accounts were not flagged by the customer SQL rules, so the model adds coverage on top of the rules.
 
@@ -60,7 +60,7 @@ Sample ratio check: {'control': 5904, 'treatment': 5784}, chi-square p = 0.27.
 
 | metric | control | treatment | difference [95% CI] | relative | p |
 |---|---|---|---|---|---|
-| Refund paid per order (Rs) | Rs 161 | Rs 117 | Rs -44 [Rs -67, Rs -19] | -27.2% | 0.0005 |
+| Refund paid per order (Rs) | Rs 161 | Rs 117 | Rs -44 [Rs -69, Rs -19] | -27.2% | 0.0005 |
 | Refund paid per abusive customer (Rs) | Rs 1,102 | Rs 509 | Rs -592 [Rs -877, Rs -307] | -53.8% | 0.0000 |
 | Refund paid per good customer (Rs) | Rs 313 | Rs 283 | Rs -30 [Rs -88, Rs 29] | -9.4% | 0.3217 |
 | Good customers with a refund denied (of those who asked) | 0.6% | 8.9% | 8.3% [5.7%, 10.9%] | +8.3 pts | 0.0000 |
@@ -69,6 +69,8 @@ Sample ratio check: {'control': 5904, 'treatment': 5784}, chi-square p = 0.27.
 Reading it: the cap cuts refund cost per order by 27.2%, mostly from abusive accounts. The cost is that 8.9% of good customers who asked for a refund were denied (vs 0.6%), and the change in their orders is not significant here. Insider-approved refunds do not drop at all, since those claims never reach a normal review, which is why the employee rule (14) is needed alongside it.
 
 ![A/B chart](ab_refund_cap.png)
+
+Test design check (from the control arm, 80% power, 5% significance): with 5,784 customers per arm, the smallest change in refund paid per customer this test could reliably see is Rs 106 (24.1% of the control mean of Rs 442). Refund money is concentrated in few customers, so seeing a 10% change would need 33,557 customers per arm and a 20% change 8,390. This is why the test reports a ratio metric with a customer-level bootstrap and reads the good-customer guardrails with care.
 
 ## 5. Difference-in-differences: one voucher per device (Lahore, from Nov 16)
 

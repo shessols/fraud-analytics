@@ -74,3 +74,16 @@ def test_did_recovers_planted_effect():
     res = experiments.did(pd.DataFrame(rows))
     assert abs(res["estimate"] + 50) < 3
     assert res["ci_low"] < -50 < res["ci_high"]
+
+
+def test_sample_size_matches_textbook_value():
+    # sd 1, effect 0.5: 2 * (1.96 + 0.8416)^2 / 0.25 = 62.8 -> 63 per arm
+    assert experiments.sample_size_per_arm(1.0, 0.5) == 63
+    mde = experiments.minimum_detectable_effect(1.0, 63)
+    assert 0.49 < mde < 0.51
+
+
+def test_power_check_on_test_data(con):
+    pw = experiments.power_check(run_file(con, "20_ab_refund_cap_customers.sql"))
+    assert pw["n_for_20pct"] < pw["n_for_10pct"]
+    assert pw["mde"] > 0 and pw["n_per_arm"] > 1000

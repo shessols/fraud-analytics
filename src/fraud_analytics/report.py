@@ -160,6 +160,7 @@ def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
     ab_df = results["20_ab_refund_cap_customers"]
     ab = experiments.ab_test(ab_df)
     primary = ab["refund_per_order"]
+    pw = experiments.power_check(ab_df)
     dd = experiments.did(results["30_did_voucher_rule_weekly"])
     control_post = dd["means"].loc[1, 0] + (dd["means"].loc[0, 1] - dd["means"].loc[0, 0])
 
@@ -242,6 +243,14 @@ def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
         "alongside it.",
         "",
         "![A/B chart](ab_refund_cap.png)",
+        "",
+        "Test design check (from the control arm, 80% power, 5% significance): with "
+        f"{pw['n_per_arm']:,} customers per arm, the smallest change in refund paid per customer "
+        f"this test could reliably see is {rs(pw['mde'])} ({pct(pw['mde_relative'])} of the "
+        f"control mean of {rs(pw['control_mean'])}). Refund money is concentrated in few "
+        f"customers, so seeing a 10% change would need {pw['n_for_10pct']:,} customers per arm "
+        f"and a 20% change {pw['n_for_20pct']:,}. This is why the test reports a ratio metric "
+        "with a customer-level bootstrap and reads the good-customer guardrails with care.",
         "",
         f"## 5. Difference-in-differences: one voucher per device ({generate.ROLLOUT_AREA}, "
         "from Nov 16)",

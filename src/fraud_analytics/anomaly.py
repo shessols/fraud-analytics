@@ -47,6 +47,8 @@ def robust_z(X: pd.DataFrame) -> pd.DataFrame:
 
 
 def score(features: pd.DataFrame, seed: int = 0, contamination: float = 0.05) -> pd.DataFrame:
+    # SQL engines return GROUP BY rows in any order; sort so the model sees the same input
+    features = features.sort_values("customer_id").reset_index(drop=True)
     X = prepare(features)
     z = robust_z(X)
     model = IsolationForest(n_estimators=300, contamination=contamination, random_state=seed)

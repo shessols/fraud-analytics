@@ -44,6 +44,8 @@ def ratio_metric(
     orders (the analysis unit matches the randomization unit).
     """
     rng = np.random.default_rng(seed)
+    if "customer_id" in df.columns:  # fixed row order, so the seeded bootstrap repeats exactly
+        df = df.sort_values("customer_id")
     arms = {v: g[[num, den]].to_numpy(dtype=float) for v, g in df.groupby("variant")}
     c, t = arms["control"], arms["treatment"]
 
@@ -85,6 +87,42 @@ def proportion_metric(df: pd.DataFrame, flag: pd.Series, name: str) -> Estimate:
     diff = p_t - p_c
     p_value = 2 * stats.norm.sf(abs(z))
     return Estimate(name, p_c, p_t, diff, diff - 1.96 * se, diff + 1.96 * se, p_value)
+
+
+def sample_size_per_arm(sd: float, mde: float, alpha: float = 0.05, power: float = 0.8) -> int:
+    """Customers needed in each arm to detect an absolute change `mde` in a per-customer mean.
+
+    Two-sided two-sample test, equal arms: n = 2 * (z_(1-alpha/2) + z_power)^2 * sd^2 / mde^2.
+    """
+    if mde <= 0 or sd <= 0:
+        raise ValueError("sd and mde must be positive")
+    z = stats.norm.ppf(1 - alpha / 2) + stats.norm.ppf(power)
+    return int(np.ceil(2 * (z * sd / mde) ** 2))
+
+
+def minimum_detectable_effect(sd: float, n: int, alpha: float = 0.05, power: float = 0.8) -> float:
+    """Smallest absolute change in a per-customer mean that `n` customers per arm can detect."""
+    z = stats.norm.ppf(1 - alpha / 2) + stats.norm.ppf(power)
+    return float(z * sd * np.sqrt(2 / n))
+
+
+def power_check(df: pd.DataFrame, col: str = "refund_paid") -> dict:
+    """Test design check from the control arm: how small an effect this test could see,
+    and how many customers a test needs to see a 10% or 20% change."""
+    control = df.loc[df.variant == "control", col].astype(float)
+    n = int(df.variant.value_counts().min())
+    mean, sd = float(control.mean()), float(control.std(ddof=1))
+    mde = minimum_detectable_effect(sd, n)
+    return {
+        "metric": col,
+        "control_mean": mean,
+        "control_sd": sd,
+        "n_per_arm": n,
+        "mde": mde,
+        "mde_relative": mde / mean if mean else float("nan"),
+        "n_for_10pct": sample_size_per_arm(sd, 0.10 * mean),
+        "n_for_20pct": sample_size_per_arm(sd, 0.20 * mean),
+    }
 
 
 def ab_test(df: pd.DataFrame) -> dict:
