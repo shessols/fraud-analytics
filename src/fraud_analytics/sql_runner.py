@@ -17,14 +17,29 @@ import sqlglot
 DATASET = "fraud_demo"
 SQL_DIR = Path(__file__).resolve().parents[2] / "sql" / "bigquery"
 TABLES = [
+    "areas",
+    "campaigns",
     "customers",
+    "sellers",
+    "products",
+    "price_changes",
+    "employees",
     "orders",
     "refunds",
-    "restaurants",
-    "riders",
     "experiment_assignments",
     "labels",
 ]
+TIMESTAMP_COLUMNS = (
+    "signup_ts",
+    "joined_ts",
+    "hired_ts",
+    "effective_ts",
+    "start_ts",
+    "end_ts",
+    "order_ts",
+    "requested_ts",
+    "decided_ts",
+)
 
 
 def connect(tables: dict[str, pd.DataFrame]) -> duckdb.DuckDBPyConnection:
@@ -42,7 +57,7 @@ def load_csv_tables(data_dir: Path) -> dict[str, pd.DataFrame]:
     out = {}
     for name in TABLES:
         df = pd.read_csv(data_dir / f"{name}.csv")
-        for col in ("signup_ts", "order_ts", "requested_ts"):
+        for col in TIMESTAMP_COLUMNS:
             if col in df.columns:
                 df[col] = pd.to_datetime(df[col], format="mixed")
         out[name] = df

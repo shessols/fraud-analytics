@@ -1,4 +1,4 @@
--- Voucher farming rings (BigQuery Standard SQL)
+-- Customers: new-user voucher farming rings (BigQuery Standard SQL)
 -- New accounts whose first order used the new-user voucher, grouped by the device
 -- and by the delivery address they share. A cluster of 3+ such accounts created
 -- within 14 days of each other is flagged. One row per flagged account, keeping its
@@ -14,16 +14,16 @@ WITH first_orders AS (
   FROM `fraud_demo.orders` AS o
 ),
 welcome AS (
-  SELECT f.customer_id, f.device_id, f.delivery_address_id, f.discount, c.signup_ts
+  SELECT f.customer_id, f.device_id, f.delivery_address_id, f.discount, c.area, c.signup_ts
   FROM first_orders AS f
   JOIN `fraud_demo.customers` AS c USING (customer_id)
   WHERE f.rn = 1 AND f.voucher_code = 'WELCOME50'
 ),
 links AS (
-  SELECT 'device' AS link_type, device_id AS link_id, customer_id, signup_ts, discount
+  SELECT 'device' AS link_type, device_id AS link_id, customer_id, area, signup_ts, discount
   FROM welcome
   UNION ALL
-  SELECT 'address' AS link_type, delivery_address_id AS link_id, customer_id, signup_ts, discount
+  SELECT 'address' AS link_type, delivery_address_id AS link_id, customer_id, area, signup_ts, discount
   FROM welcome
 ),
 clusters AS (
@@ -40,6 +40,7 @@ clusters AS (
 )
 SELECT
   l.customer_id,
+  l.area,
   c.link_type,
   c.link_id,
   c.linked_accounts,

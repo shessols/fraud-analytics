@@ -24,15 +24,16 @@ orders_enriched AS (
 )
 SELECT
   e.customer_id,
+  ANY_VALUE(c.area) AS area,
   COUNT(*) AS orders,
   AVG(e.gmv) AS avg_gmv,
   SAFE_DIVIDE(COUNT(e.refund_id), COUNT(*)) AS refund_rate,
   SAFE_DIVIDE(SUM(IFNULL(e.requested_amount, 0)), SUM(e.gmv)) AS refund_value_share,
-  SAFE_DIVIDE(COUNTIF(e.reason IN ('item_missing', 'not_delivered')), COUNT(*)) AS unverifiable_rate,
+  SAFE_DIVIDE(COUNTIF(e.reason IN ('item_not_received', 'empty_box')), COUNT(*)) AS unverifiable_rate,
   SAFE_DIVIDE(SUM(e.discount), SUM(e.gmv)) AS discount_share,
   MAX(e.accounts_on_device) AS max_accounts_on_device,
   MAX(e.accounts_on_address) AS max_accounts_on_address,
-  AVG(e.delivery_minutes) AS avg_delivery_minutes,
+  SAFE_DIVIDE(COUNT(DISTINCT e.seller_id), COUNT(*)) AS seller_variety,
   TIMESTAMP_DIFF(MIN(e.order_ts), ANY_VALUE(c.signup_ts), HOUR) AS hours_signup_to_first_order
 FROM orders_enriched AS e
 JOIN `fraud_demo.customers` AS c USING (customer_id)

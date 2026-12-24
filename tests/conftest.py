@@ -6,8 +6,8 @@ from fraud_analytics.sql_runner import connect
 
 @pytest.fixture(scope="session")
 def tables():
-    # smaller population keeps the test run fast; patterns are still planted
-    return generate(seed=7, n_customers=4_000)
+    # a different seed from the report, so the tests do not just replay its numbers
+    return generate(seed=7, n_customers=10_000)
 
 
 @pytest.fixture(scope="session")

@@ -1,7 +1,7 @@
 [project]
-name = "fraud-analytics"
+name = "marketplace-abuse-analytics"
 version = "0.1.0"
-description = "Promo, refund and rider abuse detection on synthetic food delivery data (BigQuery SQL + Python)"
+description = "Customer, seller, employee and area abuse detection for an e-commerce marketplace (BigQuery SQL + Python, synthetic data)"
 requires-python = ">=3.11"
 
 [tool.ruff]

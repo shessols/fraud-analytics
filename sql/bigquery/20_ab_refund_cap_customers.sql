@@ -35,7 +35,8 @@ SELECT
   IFNULL(r.refunds_reviewed, 0) AS refunds_reviewed
 FROM `fraud_demo.experiment_assignments` AS a
 JOIN `fraud_demo.customers` AS c USING (customer_id)
-JOIN `fraud_demo.labels` AS l USING (customer_id)
+JOIN `fraud_demo.labels` AS l
+  ON l.entity_type = 'customer' AND l.entity_id = a.customer_id
 LEFT JOIN test_orders AS o USING (customer_id)
 LEFT JOIN test_refunds AS r USING (customer_id)
 WHERE a.experiment_id = 'exp_refund_cap'

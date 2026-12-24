@@ -19,27 +19,58 @@ from .sql_runner import DATASET, SQL_DIR, TABLES
 
 # BigQuery schemas: (column, type)
 SCHEMAS: dict[str, list[tuple[str, str]]] = {
+    "areas": [("area", "STRING"), ("region", "STRING"), ("service_hub", "STRING")],
+    "campaigns": [("campaign_id", "STRING"), ("start_ts", "TIMESTAMP"), ("end_ts", "TIMESTAMP")],
     "customers": [
         ("customer_id", "STRING"),
-        ("city", "STRING"),
+        ("area", "STRING"),
+        ("region", "STRING"),
         ("signup_ts", "TIMESTAMP"),
         ("signup_device_id", "STRING"),
         ("home_address_id", "STRING"),
     ],
+    "sellers": [
+        ("seller_id", "STRING"),
+        ("area", "STRING"),
+        ("category", "STRING"),
+        ("joined_ts", "TIMESTAMP"),
+        ("owner_device_id", "STRING"),
+        ("warehouse_address_id", "STRING"),
+    ],
+    "products": [
+        ("product_id", "STRING"),
+        ("seller_id", "STRING"),
+        ("category", "STRING"),
+        ("base_price", "FLOAT64"),
+    ],
+    "price_changes": [
+        ("product_id", "STRING"),
+        ("seller_id", "STRING"),
+        ("effective_ts", "TIMESTAMP"),
+        ("list_price", "FLOAT64"),
+        ("sale_price", "FLOAT64"),
+    ],
+    "employees": [
+        ("employee_id", "STRING"),
+        ("team", "STRING"),
+        ("hub", "STRING"),
+        ("hired_ts", "TIMESTAMP"),
+    ],
     "orders": [
         ("order_id", "STRING"),
         ("customer_id", "STRING"),
-        ("restaurant_id", "STRING"),
-        ("rider_id", "STRING"),
-        ("city", "STRING"),
+        ("seller_id", "STRING"),
+        ("product_id", "STRING"),
+        ("area", "STRING"),
         ("order_ts", "TIMESTAMP"),
         ("device_id", "STRING"),
         ("delivery_address_id", "STRING"),
         ("payment_method", "STRING"),
+        ("quantity", "INT64"),
         ("gmv", "FLOAT64"),
         ("voucher_code", "STRING"),
         ("discount", "FLOAT64"),
-        ("delivery_minutes", "FLOAT64"),
+        ("status", "STRING"),
     ],
     "refunds": [
         ("refund_id", "STRING"),
@@ -49,16 +80,21 @@ SCHEMAS: dict[str, list[tuple[str, str]]] = {
         ("reason", "STRING"),
         ("requested_amount", "FLOAT64"),
         ("decision", "STRING"),
+        ("reviewed_by", "STRING"),
+        ("decided_ts", "TIMESTAMP"),
         ("paid_amount", "FLOAT64"),
     ],
-    "restaurants": [("restaurant_id", "STRING"), ("city", "STRING"), ("cuisine", "STRING")],
-    "riders": [("rider_id", "STRING"), ("city", "STRING")],
     "experiment_assignments": [
         ("customer_id", "STRING"),
         ("experiment_id", "STRING"),
         ("variant", "STRING"),
     ],
-    "labels": [("customer_id", "STRING"), ("label", "STRING"), ("group_id", "STRING")],
+    "labels": [
+        ("entity_type", "STRING"),
+        ("entity_id", "STRING"),
+        ("label", "STRING"),
+        ("group_id", "STRING"),
+    ],
 }
 
 
