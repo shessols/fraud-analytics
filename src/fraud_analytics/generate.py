@@ -18,7 +18,7 @@ Two interventions are simulated so they can be measured:
   to manual review when the customer already had 2+ refunds paid in the last 30 days
   or the amount is above Rs 1,500. Review denies most abusive claims and some genuine
   ones; a genuine customer who is denied orders less afterwards.
-* City rollout (Lahore, from Nov 1): one new-user voucher per device. Karachi and
+* City rollout (Lahore, from Nov 16): one new-user voucher per device. Karachi and
   Islamabad keep the old rule, which makes a difference-in-differences design.
 """
 
@@ -38,7 +38,7 @@ END = datetime(2026, 12, 21)  # exclusive
 AB_START = datetime(2026, 11, 23)
 AB_END = datetime(2026, 12, 21)  # exclusive (4 weeks)
 ROLLOUT_CITY = "Lahore"
-ROLLOUT_DATE = datetime(2026, 11, 1)
+ROLLOUT_DATE = datetime(2026, 11, 16)
 
 CITIES = ["Karachi", "Lahore", "Islamabad"]
 CITY_WEIGHTS = [0.5, 0.3, 0.2]
@@ -294,7 +294,7 @@ class Generator:
             rate = float(self.rng.gamma(1.3, 0.08)) if kind == "genuine" else 0.25
             self._order_stream(cid, city, devices, addresses, rate, signup, kind)
 
-    def _voucher_rings(self, n_rings: int = 60) -> None:
+    def _voucher_rings(self, n_rings: int = 90) -> None:
         for r in range(1, n_rings + 1):
             ring_id = f"RING{r:03d}"
             city = str(self.rng.choice(CITIES, p=CITY_WEIGHTS))

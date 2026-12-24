@@ -1,11 +1,11 @@
 -- Difference-in-differences input: one new-user voucher per device (BigQuery Standard SQL)
--- Lahore turned the rule on 2026-11-01; Karachi and Islamabad did not.
+-- Lahore turned the rule on 2026-11-16; Karachi and Islamabad did not.
 -- One row per city and week with the new-user voucher cost per 100 orders.
 SELECT
   city,
   DATE(TIMESTAMP_TRUNC(order_ts, WEEK(MONDAY))) AS week_start,
   IF(city = 'Lahore', 1, 0) AS treated,
-  IF(DATE(TIMESTAMP_TRUNC(order_ts, WEEK(MONDAY))) >= DATE '2026-11-02', 1, 0) AS post,
+  IF(DATE(TIMESTAMP_TRUNC(order_ts, WEEK(MONDAY))) >= DATE '2026-11-16', 1, 0) AS post,
   COUNT(*) AS orders,
   COUNTIF(voucher_code = 'WELCOME50') AS welcome_redemptions,
   SUM(IF(voucher_code = 'WELCOME50', discount, 0)) AS welcome_cost,

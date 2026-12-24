@@ -1,0 +1,69 @@
+import numpy as np
+import pandas as pd
+
+from fraud_analytics import anomaly, experiments
+from fraud_analytics.generate import generate, variant_for
+from fraud_analytics.sql_runner import run_file
+
+
+def test_generator_is_deterministic():
+    a = generate(seed=3, n_customers=300)
+    b = generate(seed=3, n_customers=300)
+    pd.testing.assert_frame_equal(a["orders"], b["orders"])
+
+
+def test_assignment_is_stable_and_balanced():
+    ids = [f"C{i:06d}" for i in range(4000)]
+    share = np.mean([variant_for(c) == "treatment" for c in ids])
+    assert 0.45 < share < 0.55
+    assert variant_for("C000123") == variant_for("C000123")
+
+
+def test_anomaly_model_beats_random(con, tables):
+    lab = tables["labels"].set_index("customer_id")["label"]
+    scored = anomaly.score(run_file(con, "13_customer_features.sql"))
+    base_rate = (lab.reindex(scored.customer_id) != "genuine").mean()
+    precision, _ = anomaly.precision_recall_at_k(scored, lab, "iforest_score", 150)
+    assert precision > 3 * base_rate
+
+
+def test_ab_test_cuts_refunds_mostly_from_abusers(con):
+    ab = experiments.ab_test(run_file(con, "20_ab_refund_cap_customers.sql"))
+    assert ab["srm_p_value"] > 0.001
+    primary = ab["refund_per_order"]
+    assert primary.diff < 0 and primary.ci_high < 0
+    assert ab["abuser_refund_per_customer"].relative < -0.4
+    assert abs(ab["good_refund_per_customer"].relative) < 0.3
+
+
+def test_ratio_metric_on_known_data():
+    df = pd.DataFrame(
+        {
+            "variant": ["control"] * 50 + ["treatment"] * 50,
+            "num": [10.0] * 50 + [5.0] * 50,
+            "den": [1.0] * 100,
+        }
+    )
+    e = experiments.ratio_metric(df, "num", "den", "x", n_boot=200)
+    assert e.control == 10 and e.treatment == 5 and e.diff == -5
+
+
+def test_did_recovers_planted_effect():
+    rows = []
+    rng = np.random.default_rng(0)
+    for city, treated in [("A", 1), ("B", 0), ("C", 0)]:
+        for w, week in enumerate(pd.date_range("2026-10-05", periods=10, freq="W-MON")):
+            post = int(w >= 5)
+            y = 100 + 10 * w + (20 if city == "A" else 0) - 50 * treated * post
+            rows.append(
+                {
+                    "city": city,
+                    "week_start": week,
+                    "treated": treated,
+                    "post": post,
+                    "welcome_cost_per_100_orders": y + rng.normal(0, 1),
+                }
+            )
+    res = experiments.did(pd.DataFrame(rows))
+    assert abs(res["estimate"] + 50) < 3
+    assert res["ci_low"] < -50 < res["ci_high"]
