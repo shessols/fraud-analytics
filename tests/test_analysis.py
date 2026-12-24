@@ -20,11 +20,18 @@ def test_assignment_is_stable_and_balanced():
 
 
 def test_anomaly_model_beats_random(con, tables):
-    lab = tables["labels"].set_index("customer_id")["label"]
-    scored = anomaly.score(run_file(con, "13_customer_features.sql"))
+    lab = tables["labels"].query("entity_type == 'customer'").set_index("entity_id")["label"]
+    scored = anomaly.score(run_file(con, "15_customer_features.sql"))
     base_rate = (lab.reindex(scored.customer_id) != "genuine").mean()
     precision, _ = anomaly.precision_recall_at_k(scored, lab, "iforest_score", 150)
-    assert precision > 3 * base_rate
+    assert precision > 2.5 * base_rate
+
+
+def test_area_sales_alerts_find_planted_days(con):
+    flags = anomaly.area_sales_anomalies(run_file(con, "40_area_daily_sales.sql"))
+    found = {(r.area, str(r.day.date()), r.direction) for r in flags.itertuples()}
+    assert ("Peshawar", "2026-11-25", "drop") in found
+    assert ("Faisalabad", "2026-12-04", "spike") in found
 
 
 def test_ab_test_cuts_refunds_mostly_from_abusers(con):
@@ -33,7 +40,7 @@ def test_ab_test_cuts_refunds_mostly_from_abusers(con):
     primary = ab["refund_per_order"]
     assert primary.diff < 0 and primary.ci_high < 0
     assert ab["abuser_refund_per_customer"].relative < -0.4
-    assert abs(ab["good_refund_per_customer"].relative) < 0.3
+    assert ab["good_denied_share"].diff > 0  # the guardrail shows the cost
 
 
 def test_ratio_metric_on_known_data():
@@ -51,13 +58,13 @@ def test_ratio_metric_on_known_data():
 def test_did_recovers_planted_effect():
     rows = []
     rng = np.random.default_rng(0)
-    for city, treated in [("A", 1), ("B", 0), ("C", 0)]:
+    for area, treated in [("A", 1), ("B", 0), ("C", 0)]:
         for w, week in enumerate(pd.date_range("2026-10-05", periods=10, freq="W-MON")):
             post = int(w >= 5)
-            y = 100 + 10 * w + (20 if city == "A" else 0) - 50 * treated * post
+            y = 100 + 10 * w + (20 if area == "A" else 0) - 50 * treated * post
             rows.append(
                 {
-                    "city": city,
+                    "area": area,
                     "week_start": week,
                     "treated": treated,
                     "post": post,

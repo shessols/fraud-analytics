@@ -3,7 +3,7 @@
     PYTHONPATH=src python -m fraud_analytics.report
 
 Generates the synthetic data (unless --data points at existing CSVs), runs every
-BigQuery SQL file on DuckDB, scores anomalies, analyses the A/B test and the DiD.
+BigQuery SQL file on DuckDB, scores anomalies, and analyses the A/B test and the DiD.
 """
 
 from __future__ import annotations
@@ -21,6 +21,14 @@ from . import anomaly, experiments, generate, sql_runner  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
+RULES = [  # sql file, entity type, id column, planted label
+    ("10_customer_voucher_rings", "customer", "customer_id", "voucher_ring"),
+    ("11_customer_refund_abuse", "customer", "customer_id", "refund_abuser"),
+    ("12_seller_self_buying", "seller", "seller_id", "self_buying"),
+    ("13_seller_price_spam", "seller", "seller_id", "price_spam"),
+    ("14_employee_refund_collusion", "employee", "employee_id", "insider"),
+]
+
 
 def rs(x: float) -> str:
     return f"Rs {x:,.0f}"
@@ -30,40 +38,35 @@ def pct(x: float) -> str:
     return f"{x * 100:.1f}%"
 
 
+def labels_for(tables, entity_type: str) -> pd.Series:
+    lab = tables["labels"]
+    return lab[lab.entity_type == entity_type].set_index("entity_id")["label"]
+
+
 def rule_table(tables, results) -> pd.DataFrame:
-    lab = tables["labels"].set_index("customer_id")["label"]
     rows = []
-    pairs = [("10_voucher_rings", "voucher_ring"), ("11_refund_abuse", "refund_abuser")]
-    for name, target in pairs:
-        flagged = results[name]["customer_id"].map(lab)
+    for name, entity, col, target in RULES:
+        lab = labels_for(tables, entity)
+        flagged = results[name][col].map(lab)
         planted = int((lab == target).sum())
         caught = int((flagged == target).sum())
         rows.append(
             {
                 "rule": name,
+                "who": entity,
                 "flagged": len(flagged),
-                "precision (any fraud)": pct((flagged != "genuine").mean()),
-                "recall (target pattern)": f"{pct(caught / planted)} ({caught}/{planted})",
+                "precision (any planted abuse)": pct((flagged != "genuine").mean())
+                if len(flagged)
+                else "n/a",
+                "recall (this pattern)": f"{pct(caught / planted)} ({caught}/{planted})",
             }
         )
-    riders = results["12_rider_collusion"]["rider_id"]
-    planted_riders = set(tables["labels"].query("label == 'collusion'")["group_id"])
-    hits = len(set(riders) & planted_riders)
-    rows.append(
-        {
-            "rule": "12_rider_collusion",
-            "flagged": len(riders),
-            "precision (any fraud)": pct(hits / len(riders)) if len(riders) else "n/a",
-            "recall (target pattern)": f"{pct(hits / len(planted_riders))} "
-            f"({hits}/{len(planted_riders)} riders)",
-        }
-    )
     return pd.DataFrame(rows)
 
 
 def est_row(e: experiments.Estimate, money: bool) -> str:
-    f = rs if money else (lambda v: f"{v:.3f}")
-    rel = f"{e.relative * 100:+.1f}%" if e.control else "n/a"
+    f = rs if money else pct
+    rel = f"{e.relative * 100:+.1f}%" if money else f"{e.diff * 100:+.1f} pts"
     return (
         f"| {e.name} | {f(e.control)} | {f(e.treatment)} | {f(e.diff)} "
         f"[{f(e.ci_low)}, {f(e.ci_high)}] | {rel} | {e.p_value:.4f} |"
@@ -73,7 +76,7 @@ def est_row(e: experiments.Estimate, money: bool) -> str:
 def chart_did(weekly: pd.DataFrame, path: Path) -> None:
     w = weekly.copy()
     w["week_start"] = pd.to_datetime(w["week_start"])
-    w["group"] = w["city"].where(w["city"] == "Lahore", "Karachi + Islamabad")
+    w["group"] = w["area"].where(w["area"] == generate.ROLLOUT_AREA, "Other five areas")
     g = (
         w.groupby(["week_start", "group"])[["welcome_cost", "orders"]]
         .sum()
@@ -82,11 +85,11 @@ def chart_did(weekly: pd.DataFrame, path: Path) -> None:
     )
     fig, ax = plt.subplots(figsize=(8, 4))
     ax.plot(g.index, g["Lahore"], marker="o", label="Lahore (rule on)", color="#c0392b")
-    ax.plot(g.index, g["Karachi + Islamabad"], marker="o", label="Control cities", color="#7f8c8d")
-    ax.axvline(pd.Timestamp("2026-11-16"), ls="--", color="black", lw=1)
+    ax.plot(g.index, g["Other five areas"], marker="o", label="Other five areas", color="#7f8c8d")
+    ax.axvline(pd.Timestamp(generate.ROLLOUT_DATE), ls="--", color="black", lw=1)
     ax.text(pd.Timestamp("2026-11-17"), ax.get_ylim()[1] * 0.92, "rule starts", fontsize=9)
     ax.set_ylabel("New-user voucher cost per 100 orders (Rs)")
-    ax.set_title("One voucher per device: Lahore vs control cities (synthetic data)")
+    ax.set_title("One voucher per device: Lahore vs other areas (synthetic data)")
     ax.legend(frameon=False)
     fig.autofmt_xdate()
     fig.tight_layout()
@@ -108,34 +111,66 @@ def chart_ab(ab_df: pd.DataFrame, path: Path) -> None:
     plt.close(fig)
 
 
+def chart_area_sales(daily: pd.DataFrame, flagged: pd.DataFrame, path: Path) -> None:
+    d = daily.copy()
+    d["day"] = pd.to_datetime(d["day"])
+    d["share"] = d["gmv"] / d.groupby("day")["gmv"].transform("sum")
+    fig, ax = plt.subplots(figsize=(8, 4))
+    for area, color in [(generate.BURST_AREA, "#c0392b"), (generate.OUTAGE_AREA, "#2e86c1")]:
+        s = d[d.area == area].set_index("day")["share"]
+        ax.plot(s.index, s * 100, label=area, color=color, lw=1.4)
+        f = flagged[flagged.area == area]
+        ax.scatter(pd.to_datetime(f["day"]), f["share"] * 100, color=color, s=40, zorder=3)
+    ax.set_ylabel("Share of national GMV (%)")
+    ax.set_title("Area sales alerts: dots are flagged days (synthetic data)")
+    ax.legend(frameon=False)
+    fig.autofmt_xdate()
+    fig.tight_layout()
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
+
+
 def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
     con = sql_runner.connect(tables)
     results = sql_runner.run_all(con)
-    lab = tables["labels"].set_index("customer_id")["label"]
+    cust_lab = labels_for(tables, "customer")
 
     rules = rule_table(tables, results)
-    scored = anomaly.score(results["13_customer_features"])
+    scored = anomaly.score(results["15_customer_features"])
     k_rows = []
     for k in (100, 300, 500):
-        p_if, r_if = anomaly.precision_recall_at_k(scored, lab, "iforest_score", k)
-        p_z, r_z = anomaly.precision_recall_at_k(scored, lab, "robust_z_max", k)
+        p_if, r_if = anomaly.precision_recall_at_k(scored, cust_lab, "iforest_score", k)
+        p_z, r_z = anomaly.precision_recall_at_k(scored, cust_lab, "robust_z_max", k)
         k_rows.append(f"| top {k} | {pct(p_if)} / {pct(r_if)} | {pct(p_z)} / {pct(r_z)} |")
-    rule_hits = set(results["10_voucher_rings"].customer_id) | set(
-        results["11_refund_abuse"].customer_id
+    rule_hits = set(results["10_customer_voucher_rings"].customer_id) | set(
+        results["11_customer_refund_abuse"].customer_id
     )
     top300 = set(scored.nlargest(300, "iforest_score").customer_id)
-    extra = [c for c in top300 - rule_hits if lab.get(c, "genuine") != "genuine"]
+    extra = [c for c in top300 - rule_hits if cust_lab.get(c, "genuine") != "genuine"]
+    base_rate = (cust_lab.reindex(scored.customer_id) != "genuine").mean()
+
+    daily = results["40_area_daily_sales"]
+    area_flags = anomaly.area_sales_anomalies(daily)
+    area_lines = [
+        f"| {r.area} | {pd.Timestamp(r.day).date()} | {r.direction} | {pct(r.share)} | "
+        f"{pct(r.expected_share)} | {r.z:+.1f} |"
+        for r in area_flags.itertuples()
+    ]
 
     ab_df = results["20_ab_refund_cap_customers"]
     ab = experiments.ab_test(ab_df)
+    primary = ab["refund_per_order"]
     dd = experiments.did(results["30_did_voucher_rule_weekly"])
     control_post = dd["means"].loc[1, 0] + (dd["means"].loc[0, 1] - dd["means"].loc[0, 0])
 
     out_dir.mkdir(parents=True, exist_ok=True)
     chart_did(results["30_did_voucher_rule_weekly"], out_dir / "did_voucher_rule.png")
     chart_ab(ab_df, out_dir / "ab_refund_cap.png")
+    chart_area_sales(daily, area_flags, out_dir / "area_sales_alerts.png")
 
+    area = results["41_area_risk_summary"]
     o = tables["orders"]
+    sig = "significant" if ab["good_orders_per_customer"].p_value < 0.05 else "not significant"
     lines = [
         "# Results (synthetic data)",
         "",
@@ -143,59 +178,84 @@ def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
         "The SQL in `sql/bigquery/` ran here on **DuckDB** after translation with sqlglot, "
         "not on BigQuery itself. Labels exist only because the data is made up.",
         "",
-        f"Data: {len(tables['customers']):,} customers, {len(o):,} orders, "
-        f"{len(tables['refunds']):,} refund requests, Oct 1 to Dec 20, 2026.",
+        f"Data: {len(tables['customers']):,} customers, {len(tables['sellers']):,} sellers, "
+        f"{len(tables['employees']):,} customer service agents, {len(o):,} orders and "
+        f"{len(tables['refunds']):,} refund requests across {len(tables['areas'])} areas, "
+        "Oct 1 to Dec 20, 2026.",
         "",
         "## 1. Detection rules (BigQuery SQL)",
         "",
         rules.to_markdown(index=False),
         "",
-        "## 2. Anomaly model (Python, no labels used for training)",
+        "## 2. Customer anomaly model (Python, no labels used for training)",
         "",
-        "Precision / recall of the highest-scored customers against all planted fraud:",
+        f"Precision / recall of the highest-scored customers against all planted abuse "
+        f"(base rate {pct(base_rate)}):",
         "",
         "| cut-off | Isolation Forest | robust z-score |",
         "|---|---|---|",
         *k_rows,
         "",
-        f"Of the Isolation Forest's top 300, {len(extra)} fraud accounts were not flagged by "
-        "the SQL rules, so the model adds coverage on top of the rules.",
+        f"Of the Isolation Forest's top 300, {len(extra)} abusive accounts were not flagged by "
+        "the customer SQL rules, so the model adds coverage on top of the rules.",
         "",
-        "## 3. A/B test: refund cap (Nov 23 to Dec 20)",
+        "## 3. Area sales alerts",
         "",
-        "Treatment sends a refund to review when the customer already had 2+ refunds paid "
-        "in 30 days or the amount is above Rs 1,500. Randomized 50/50 by customer.",
+        "Each area's share of national GMV is compared with its previous 28 days. Using the "
+        "share removes campaign days, which lift every area at once.",
         "",
-        f"Sample ratio check: {ab['arm_sizes']}, chi-square p = {ab['srm_p_value']:.2f} "
-        "(no mismatch).",
+        "| area | day | direction | share | expected | z |",
+        "|---|---|---|---|---|---|",
+        *area_lines,
+        "",
+        f"Planted: fake-order burst in {generate.BURST_AREA} (Dec 3 to 5) and checkout outage "
+        f"in {generate.OUTAGE_AREA} (Nov 25).",
+        "",
+        "![Area sales chart](area_sales_alerts.png)",
+        "",
+        "Risk KPIs by area (`41_area_risk_summary.sql`):",
+        "",
+        area.assign(gmv=area["gmv"].map("{:,.0f}".format)).to_markdown(index=False),
+        "",
+        "## 4. A/B test: refund cap (Nov 23 to Dec 20)",
+        "",
+        "Treatment sends a refund to agent review when the customer already had 2+ refunds "
+        "paid in 30 days or the amount is above Rs 1,500 (control reviews only above "
+        "Rs 15,000). Randomized 50/50 by customer.",
+        "",
+        f"Sample ratio check: {ab['arm_sizes']}, chi-square p = {ab['srm_p_value']:.2f}.",
         "",
         "| metric | control | treatment | difference [95% CI] | relative | p |",
         "|---|---|---|---|---|---|",
-        est_row(ab["refund_per_order"], True),
+        est_row(primary, True),
         est_row(ab["abuser_refund_per_customer"], True),
         est_row(ab["good_refund_per_customer"], True),
         est_row(ab["good_denied_share"], False),
         est_row(ab["good_orders_per_customer"], False),
         "",
-        "Reading it: the cap cuts refund cost per order, almost all of it from abusive "
-        "accounts. The price is a small share of good customers getting a refund denied, "
-        "and a dip in their orders that is not significant at 5% here. Before a full "
-        "rollout I would rerun with a longer window to size that dip.",
+        f"Reading it: the cap cuts refund cost per order by {pct(-primary.relative)}, mostly "
+        "from abusive accounts. The cost is that "
+        f"{pct(ab['good_denied_share'].treatment)} of good customers who asked for a refund "
+        f"were denied (vs {pct(ab['good_denied_share'].control)}), and the change in their "
+        f"orders is {sig} here. Insider-approved refunds do not drop at all, since those "
+        "claims never reach a normal review, which is why the employee rule (14) is needed "
+        "alongside it.",
         "",
         "![A/B chart](ab_refund_cap.png)",
         "",
-        "## 4. Difference-in-differences: one voucher per device (Lahore, from Nov 16)",
+        f"## 5. Difference-in-differences: one voucher per device ({generate.ROLLOUT_AREA}, "
+        "from Nov 16)",
         "",
-        "Not randomized, so Lahore is compared with Karachi and Islamabad before and after, "
-        "with city and week fixed effects and robust standard errors.",
+        "Not randomized, so Lahore is compared with the other five areas before and after, "
+        "with area and week fixed effects and robust standard errors.",
         "",
         f"- Effect on new-user voucher cost per 100 orders: **{rs(dd['estimate'])}** "
         f"(95% CI {rs(dd['ci_low'])} to {rs(dd['ci_high'])}, p = {dd['p_value']:.3f}).",
         f"- That is about {pct(-dd['estimate'] / control_post)} below what Lahore would have "
-        "spent if it had followed the control cities.",
-        f"- Pre-trend check (Lahore minus control, weekly, before the rule): slope "
-        f"{dd['pre_trend_slope']:+.0f} per week, p = {dd['pre_trend_p_value']:.2f}. No "
-        "significant drift, though with only 6 pre-weeks this check is weak.",
+        "spent if it had followed the other areas.",
+        f"- Pre-trend check (Lahore minus other areas, weekly, before the rule): slope "
+        f"{dd['pre_trend_slope']:+.0f} per week, p = {dd['pre_trend_p_value']:.2f}. With only "
+        "6 pre-weeks this check is weak.",
         "",
         "![DiD chart](did_voucher_rule.png)",
         "",

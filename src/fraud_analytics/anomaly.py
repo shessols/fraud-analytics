@@ -1,6 +1,9 @@
-"""Unsupervised anomaly scoring on the customer feature table (13_customer_features.sql).
+"""Anomaly detection without labels.
 
-Two scores, both without using labels:
+Customers: scoring on the feature table from 15_customer_features.sql.
+Areas: daily sales checks on 40_area_daily_sales.sql (see `area_sales_anomalies`).
+
+Two customer scores:
 
 * robust z-score: for each feature, (x - median) / (1.4826 * MAD); a customer's score is
   the largest of these, so one extreme behaviour is enough to stand out.
@@ -22,10 +25,9 @@ FEATURES = [
     "discount_share",
     "max_accounts_on_device",
     "max_accounts_on_address",
-    "avg_delivery_minutes",
 ]
 # direction of "suspicious": +1 high is bad, -1 low is bad
-DIRECTION = {"avg_delivery_minutes": -1}
+DIRECTION: dict[str, int] = {}
 
 
 def prepare(features: pd.DataFrame) -> pd.DataFrame:
@@ -65,3 +67,32 @@ def precision_recall_at_k(
     hits = is_fraud.reindex(top).fillna(False).sum()
     total = is_fraud.reindex(scored["customer_id"]).fillna(False).sum()
     return hits / k, (hits / total if total else np.nan)
+
+
+def area_sales_anomalies(daily: pd.DataFrame, window: int = 28, threshold: float = 5.0):
+    """Days when an area's share of national GMV jumps or drops.
+
+    Campaign days lift every area at once, so raw GMV spikes everywhere. Looking at each
+    area's *share* of national GMV removes that common swing; what is left is local:
+    a burst of fake orders, an outage, a delivery problem. Each day's share is compared
+    with the median and MAD of the previous `window` days for that area.
+    """
+    d = daily.copy()
+    d["day"] = pd.to_datetime(d["day"])
+    d["share"] = d["gmv"] / d.groupby("day")["gmv"].transform("sum")
+    d = d.sort_values(["area", "day"])
+    g = d.groupby("area")["share"]
+    med = g.transform(lambda s: s.shift(1).rolling(window, min_periods=7).median())
+    mad = g.transform(
+        lambda s: (
+            s.shift(1)
+            .rolling(window, min_periods=7)
+            .apply(lambda w: np.median(np.abs(w - np.median(w))), raw=True)
+        )
+    )
+    d["expected_share"] = med
+    d["z"] = (d["share"] - med) / (1.4826 * mad)
+    flagged = d[d["z"].abs() >= threshold].copy()
+    flagged["direction"] = np.where(flagged["z"] > 0, "spike", "drop")
+    cols = ["area", "day", "orders", "gmv", "share", "expected_share", "z", "direction"]
+    return flagged[cols].sort_values("day").reset_index(drop=True)

@@ -126,7 +126,7 @@ def _ols(X: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
 
 
 def did(weekly: pd.DataFrame, outcome: str = "welcome_cost_per_100_orders") -> dict:
-    """Two-way fixed effects DiD: y = city FE + week FE + b * (treated x post).
+    """Two-way fixed effects DiD: y = area FE + week FE + b * (treated x post).
 
     Also returns the simple 2x2 means and a pre-trend check (does the Lahore-minus-
     control gap drift before the rollout?).
@@ -134,9 +134,9 @@ def did(weekly: pd.DataFrame, outcome: str = "welcome_cost_per_100_orders") -> d
     d = weekly.copy()
     d["week_start"] = pd.to_datetime(d["week_start"])
     d["treated_post"] = d["treated"] * d["post"]
-    cities = pd.get_dummies(d["city"], prefix="city", drop_first=True, dtype=float)
+    areas = pd.get_dummies(d["area"], prefix="area", drop_first=True, dtype=float)
     weeks = pd.get_dummies(d["week_start"], prefix="wk", drop_first=True, dtype=float)
-    X = np.column_stack([np.ones(len(d)), d["treated_post"], cities, weeks]).astype(float)
+    X = np.column_stack([np.ones(len(d)), d["treated_post"], areas, weeks]).astype(float)
     y = d[outcome].to_numpy(dtype=float)
     beta, se = _ols(X, y)
     est, est_se = beta[1], se[1]
