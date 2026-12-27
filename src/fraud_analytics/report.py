@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from . import anomaly, experiments, generate, sql_runner  # noqa: E402
+from . import anomaly, experiments, generate, sql_runner, switchback  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -128,6 +128,56 @@ def chart_area_sales(daily: pd.DataFrame, flagged: pd.DataFrame, path: Path) -> 
     fig.tight_layout()
     fig.savefig(path, dpi=120)
     plt.close(fig)
+
+
+def chart_switchback(blocks: pd.DataFrame, path: Path) -> None:
+    """Average claim rate with the code off and on, one pair of dots per area."""
+    g = blocks.groupby(["area", "otp_on"])[["claims", "orders"]].sum()
+    rate = (100 * g["claims"] / g["orders"]).unstack().loc[switchback.AREAS[::-1]]
+    fig, ax = plt.subplots(figsize=(8, 3.6))
+    y = range(len(rate))
+    ax.hlines(y, rate[1], rate[0], color="#c9ced4", lw=2, zorder=1)
+    ax.scatter(rate[0], y, color="#9aa1a9", s=60, label="code off", zorder=2)
+    ax.scatter(rate[1], y, color="#257de0", s=60, label="code on", zorder=2)
+    ax.set_yticks(list(y), rate.index)
+    ax.set_xlabel('"not received" claims per 100 orders')
+    ax.set_title("Delivery code switchback: claims fall in every area", loc="left")
+    ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(1, 1))
+    ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+
+
+def switchback_section(out_dir: Path) -> list[str]:
+    blocks = switchback.to_blocks(switchback.simulate())
+    chart_switchback(blocks, out_dir / "switchback_delivery_code.png")
+    r = switchback.analyse(blocks)
+    c = switchback.coverage()
+    null = switchback.coverage(effect=0.0, seed=5000)
+    return [
+        "## 6. Switchback test: delivery code (OTP) on and off by area and 4-hour block",
+        "",
+        "Riders serve every customer in an area, so splitting customers would leak between "
+        "groups. Here each area flips the rule on or off at random every 4 hours for 28 days. "
+        "This test has its own simulated hourly data, with a planted effect of -0.90 claims "
+        "per 100 orders.",
+        "",
+        f'- Effect on "not received" claims per 100 orders: **{r.effect:+.2f}** (95% interval '
+        f"{r.ci_low:+.2f} to {r.ci_high:+.2f}, randomization p = {r.p_value:.4f}, "
+        f"{r.n_blocks:,} area-blocks).",
+        f"- Repeated on {c['runs']} fresh datasets, the 95% interval contained the true effect "
+        f"{pct(c['coverage'])} of the time. Treating every order as independent, a common "
+        f"shortcut, managed only {pct(c['naive_coverage'])}.",
+        f"- The first hour after each switch is dropped, because those orders are mixed. Keeping "
+        f"it shrinks the average estimate from {c['mean_effect']:+.2f} to "
+        f"{c['mean_effect_no_washout']:+.2f}.",
+        f"- With no real effect, the test raised a false alarm in {pct(null['power'])} of "
+        f"{null['runs']} runs (target 5%).",
+        "",
+        "![Switchback chart](switchback_delivery_code.png)",
+        "",
+    ]
 
 
 def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
@@ -268,6 +318,7 @@ def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
         "",
         "![DiD chart](did_voucher_rule.png)",
         "",
+        *switchback_section(out_dir),
     ]
     text = "\n".join(lines)
     (out_dir / "results.md").write_text(text)

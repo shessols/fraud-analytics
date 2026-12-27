@@ -81,3 +81,14 @@ Not randomized, so Lahore is compared with the other five areas before and after
 - Pre-trend check (Lahore minus other areas, weekly, before the rule): slope +77 per week, p = 0.35. With only 6 pre-weeks this check is weak.
 
 ![DiD chart](did_voucher_rule.png)
+
+## 6. Switchback test: delivery code (OTP) on and off by area and 4-hour block
+
+Riders serve every customer in an area, so splitting customers would leak between groups. Here each area flips the rule on or off at random every 4 hours for 28 days. This test has its own simulated hourly data, with a planted effect of -0.90 claims per 100 orders.
+
+- Effect on "not received" claims per 100 orders: **-1.02** (95% interval -1.22 to -0.82, randomization p = 0.0002, 1,008 area-blocks).
+- Repeated on 200 fresh datasets, the 95% interval contained the true effect 94.5% of the time. Treating every order as independent, a common shortcut, managed only 66.5%.
+- The first hour after each switch is dropped, because those orders are mixed. Keeping it shrinks the average estimate from -0.89 to -0.78.
+- With no real effect, the test raised a false alarm in 3.5% of 200 runs (target 5%).
+
+![Switchback chart](switchback_delivery_code.png)
