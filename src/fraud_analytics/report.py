@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from . import anomaly, experiments, generate, sql_runner, switchback  # noqa: E402
+from . import anomaly, experiments, generate, overlap, sql_runner, switchback  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -186,6 +186,13 @@ def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
     cust_lab = labels_for(tables, "customer")
 
     rules = rule_table(tables, results)
+    hits = overlap.rule_hits(results, [(name, entity, col) for name, entity, col, _ in RULES])
+    multi = overlap.multi_rule_entities(hits)
+    multi_lab = [
+        labels_for(tables, e).get(i, "genuine")
+        for e, i in zip(multi.entity_type, multi.entity_id, strict=True)
+    ]
+    multi_abusive = sum(label != "genuine" for label in multi_lab)
     scored = anomaly.score(results["15_customer_features"])
     k_rows = []
     for k in (100, 300, 500):
@@ -237,6 +244,14 @@ def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
         "## 1. Detection rules (BigQuery SQL)",
         "",
         rules.to_markdown(index=False),
+        "",
+        "### Rule overlap",
+        "",
+        f"{len(multi)} accounts were flagged by two or more rules "
+        f"({multi_abusive} of them planted abuse). Accounts each pair of rules both flag "
+        "(the diagonal is each rule's own total):",
+        "",
+        overlap.overlap_matrix(hits).to_markdown(),
         "",
         "## 2. Customer anomaly model (Python, no labels used for training)",
         "",
