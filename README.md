@@ -25,6 +25,7 @@ rule rolled out in one area.
 | Experiment | Switchback test of a delivery code (OTP), flipped by area and 4-hour block, with washout and randomization inference | `src/fraud_analytics/switchback.py` |
 | Causal | One-voucher-per-device rule in one area only, measured with two-way fixed effects DiD | `30_did_voucher_rule_weekly.sql`, `experiments.did` |
 | All | Rule overlap: accounts flagged by two or more rules, and how much each pair of rules repeats the other | `src/fraud_analytics/overlap.py` |
+| Customers | Daily review queue: rule hits first, then the model's most unusual accounts, each with its reason | `src/fraud_analytics/review.py` |
 
 ## Results
 

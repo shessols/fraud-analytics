@@ -17,7 +17,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
 import pandas as pd  # noqa: E402
 
-from . import anomaly, experiments, generate, overlap, sql_runner, switchback  # noqa: E402
+from . import anomaly, experiments, generate, overlap, review, sql_runner, switchback  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -205,6 +205,10 @@ def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
     top300 = set(scored.nlargest(300, "iforest_score").customer_id)
     extra = [c for c in top300 - rule_hits if cust_lab.get(c, "genuine") != "genuine"]
     base_rate = (cust_lab.reindex(scored.customer_id) != "genuine").mean()
+    queue = review.review_queue(hits, scored, capacity=300)
+    queue_from_rules = int((queue["n_rules"] > 0).sum())
+    queue_prec = review.queue_precision(queue, cust_lab)
+    model_prec = review.queue_precision(scored.nlargest(300, "iforest_score"), cust_lab)
 
     daily = results["40_area_daily_sales"]
     area_flags = anomaly.area_sales_anomalies(daily)
@@ -264,6 +268,13 @@ def build(tables: dict[str, pd.DataFrame], out_dir: Path) -> str:
         "",
         f"Of the Isolation Forest's top 300, {len(extra)} abusive accounts were not flagged by "
         "the customer SQL rules, so the model adds coverage on top of the rules.",
+        "",
+        "### Review queue (300 customers a day)",
+        "",
+        f"Rule hits go first, then the model fills the rest: {queue_from_rules} of the 300 come "
+        f"from rules and {300 - queue_from_rules} from the model alone. {pct(queue_prec)} of the "
+        f"queue is planted abuse, against {pct(model_prec)} for the model's top 300 on its own. "
+        "Each row carries the reason it was queued (`src/fraud_analytics/review.py`).",
         "",
         "## 3. Area sales alerts",
         "",
